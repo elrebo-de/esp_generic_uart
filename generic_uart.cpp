@@ -139,8 +139,12 @@ std::string GenericUart::readString(int timeoutMs) {
     }
 
     int len = uart_read_bytes(this->uart_num, this->data, this->uart_buffer_size - 1, timeoutMs / portTICK_PERIOD_MS);
-
-    this->data[len] = '\0';
+    if(len >= 0) {
+        this->data[len] = '\0';
+    }
+    else {
+        this->data[0] = '\0';
+    }
     return std::string((char *)this->data);
 }
 
