@@ -41,7 +41,7 @@ GenericUart::GenericUart( std::string tag,
     // Install UART driver
     if(this->rx_task) {
         // if an rx_task function is defined, then install driver with an event queue
-        ret = uart_driver_install(this->uart_num, this->uart_buffer_size * 2, this->uart_buffer_size * 2, 20, &this->uart_queue, 0);
+        ret = uart_driver_install(this->uart_num, this->uart_buffer_size * 2, this->uart_buffer_size * 2, 20, &this->uart_queue, 0 /*ESP_INTR_FLAG_IRAM*/);
     }
     else {
         // if no rx_task function is defined, then install driver without an event queue

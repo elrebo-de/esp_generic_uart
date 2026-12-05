@@ -94,7 +94,8 @@ extern "C" void app_main(void)
 
     {
         ESP_LOGI(tag.c_str(), "GenericUart with rx_task");
-        GenericUart gnssUart(
+        // GenericUart class is allocated on the heap, so that it survives the end of the main task
+        GenericUart* gnssUart = new GenericUart(
                      "LC76G GNSS UART",
                      uart_num,
                      &uart_config,
@@ -105,21 +106,16 @@ extern "C" void app_main(void)
 
         std::string command;
         esp_err_t ret;
-        // send PAIR command cold start
-        command = "$PAIR006*3C\r\n";
-        ret = gnssUart.writeString(command);
+        // send PAIR command hot start
+        command = "$PAIR004*3E\r\n";
+        ret = gnssUart->writeString(command);
         ESP_LOGI(tag.c_str(), "Pair-Command: %s ret: %s", command.c_str(), esp_err_to_name(ret));
-        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+        vTaskDelay(500 / portTICK_PERIOD_MS); // delay 500 ms
 
         // send PAIR command to set 1Hz update rate
         command = "$PAIR050,1000*12\r\n";
-        ret = gnssUart.writeString(command);
+        ret = gnssUart->writeString(command);
         ESP_LOGI(tag.c_str(), "Pair-Command: %s ret: %s", command.c_str(), esp_err_to_name(ret));
         vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
-
-        // do nothing
-        while(1) {
-            vTaskDelay(30000 / portTICK_PERIOD_MS); // delay 30 seconds
-        }
     }
 }
