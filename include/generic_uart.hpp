@@ -25,10 +25,29 @@ public:
 	    uart_config_t *uart_config,
 	    int uart_tx_pin,
 	    int uart_rx_pin,
+        uint32_t uart_buffer_size
+	);
+	GenericUart(
+	    std::string tag,
+	    uart_port_t uart_num,
+	    uart_config_t *uart_config,
+	    int uart_tx_pin,
+	    int uart_rx_pin,
         uint32_t uart_buffer_size,
         TaskFunction_t rx_task
 	);
+	GenericUart(
+	    std::string tag,
+	    uart_port_t uart_num,
+	    uart_config_t *uart_config,
+	    int uart_tx_pin,
+	    int uart_rx_pin,
+        uint32_t uart_buffer_size,
+        TaskFunction_t rx_task,
+        std::string pattern
+	);
 	virtual ~GenericUart();
+	bool initialize();
 	uart_port_t getUartNum();
 	QueueHandle_t getUartQueue();
 	uint32_t getUartBufferSize();
@@ -45,6 +64,7 @@ private:
     int uart_tx_pin;
     int uart_rx_pin;
     TaskFunction_t rx_task;
+    std::string pattern;
 
     TaskHandle_t rx_task_handle;
 

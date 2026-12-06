@@ -45,7 +45,8 @@ extern "C" void rx_task(void *arg)
                     // fetch all valid positions from the pattern queue
                     // if there is an event in the queue which has no corresponding pattern position
                     // in the pattern queue. pos == -1 and is ignored silently (no log, no flush!)
-                    while ((pos = uart_pattern_pop_pos(uart->getUartNum())) != -1) {
+                    while ((pos = uart_pattern_get_pos(uart->getUartNum())) != -1) {
+                        pos = uart_pattern_pop_pos(uart->getUartNum());
                         if (pos >= uart->getUartBufferSize() - 1) {
                             ESP_LOGW(uart->getTag().c_str(), "NMEA sentence too long (%d Bytes), it is discarded", pos);
                             uart_flush_input(uart->getUartNum());
@@ -54,13 +55,16 @@ extern "C" void rx_task(void *arg)
                         }
 
                         int read_len = uart_read_bytes(uart->getUartNum(), dtmp, pos + 1, pdMS_TO_TICKS(100));
-                        if (read_len > 0) {
+                        if (read_len >= 0) {
                             dtmp[read_len] = '\0';
                             char *nmea_start = strchr((char *)dtmp, '$');
                             if (nmea_start != NULL) {
                                 nmea_start[strcspn(nmea_start, "\r\n")] = 0;
                                 readCb(std::string(nmea_start));
                             }
+                        }
+                        else {
+                            ESP_LOGI(uart->getTag().c_str(), "uart_read_bytes read_len=%d", read_len);
                         }
                     }
                     break;
@@ -139,39 +143,39 @@ extern "C" void app_main(void)
                      uart_tx_pin,
                      uart_rx_pin,
                      uart_buffer_size,
-                     rx_task);
-
-        // activate pattern detection for '\n'
-        ESP_ERROR_CHECK(uart_enable_pattern_det_baud_intr(gnssUart->getUartNum(), 0x0a, 1, 9, 0, 0));
-        // stores up to 50 found pattern positions in an internal queue
-        ESP_ERROR_CHECK(uart_pattern_queue_reset(gnssUart->getUartNum(), 50));
+                     rx_task,
+                     std::string("\n"));
 
         // send PAIR command cold start (using all available data)
-        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR006*3C\r\n"));
-        vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
-
-        // send PAIR command hot start (using all available data)
-        //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR004*3E\r\n"));
+        //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR006*3C\r\n"));
         //vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
 
-//        // send PAIR command to disable GLL records
-//        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,1,0*3F\r\n"));
-//        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
-//
-//        // send PAIR command to disable GSA records
-//        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,2,0*3C\r\n"));
-//        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
-//
-//        // send PAIR command to disable GSV records
-//        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,3,0*3D\r\n"));
-//        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+        // send PAIR command hot start (using all available data)
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR004*3E\r\n"));
+        vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
+
+        // send PAIR command to enable GAA records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,0,1*3F\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // send PAIR command to disable GLL records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,1,0*3F\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // send PAIR command to disable GSA records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,2,0*3C\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // send PAIR command to disable GSV records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,3,0*3D\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
 
         // send PAIR command to set 5Hz update rate
         ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,200*21\r\n"));
-        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
 
         // alternative: send PAIR command to set 1Hz update rate
         //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,1000*12\r\n"));
-        //vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+        //vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
     }
 }

@@ -16,26 +16,72 @@ GenericUart::GenericUart( std::string tag,
                           uart_config_t *uart_config,
                           int uart_tx_pin,
                           int uart_rx_pin,
+                          uint32_t uart_buffer_size
+                        ) : tag(tag),
+                            uart_num(uart_num),
+                            uart_buffer_size(uart_buffer_size),
+                            uart_config(uart_config),
+                            uart_tx_pin(uart_tx_pin),
+                            uart_rx_pin(uart_rx_pin),
+                            rx_task(NULL),
+                            pattern(""),
+                            rx_task_handle(NULL),
+                            uart_initialized(false),
+                            data(NULL) {
+    ESP_LOGI(this->tag.c_str(), "constructor without rx_task and without pattern detection");
+    //ESP_LOGI(this->tag.c_str(), "UART_HW_FIFO_LEN(%i): %i", uart_num, UART_HW_FIFO_LEN(uart_num));
+    this->uart_initialized = this->initialize();
+}
+
+GenericUart::GenericUart( std::string tag,
+                          uart_port_t uart_num,
+                          uart_config_t *uart_config,
+                          int uart_tx_pin,
+                          int uart_rx_pin,
                           uint32_t uart_buffer_size,
                           TaskFunction_t rx_task
-                        ) {
-    this->uart_initialized = false;
-
-	this->tag = tag;
-    this->uart_num = uart_num;
-    this->uart_config = uart_config;
-    this->uart_tx_pin = uart_tx_pin;
-    this->uart_rx_pin = uart_rx_pin;
-    this->uart_buffer_size = uart_buffer_size;
-    this->rx_task = rx_task;
-
-    this->rx_task_handle = NULL;
-    this->data = NULL;
-
-    ESP_LOGI(this->tag.c_str(), "constructor");
-
+                        ) : tag(tag),
+                            uart_num(uart_num),
+                            uart_buffer_size(uart_buffer_size),
+                            uart_config(uart_config),
+                            uart_tx_pin(uart_tx_pin),
+                            uart_rx_pin(uart_rx_pin),
+                            rx_task(rx_task),
+                            pattern(""),
+                            rx_task_handle(NULL),
+                            uart_initialized(false),
+                            data(NULL) {
+    ESP_LOGI(this->tag.c_str(), "constructor with rx_task and without pattern detection");
     //ESP_LOGI(this->tag.c_str(), "UART_HW_FIFO_LEN(%i): %i", uart_num, UART_HW_FIFO_LEN(uart_num));
+    this->uart_initialized = this->initialize();
+}
 
+GenericUart::GenericUart( std::string tag,
+                          uart_port_t uart_num,
+                          uart_config_t *uart_config,
+                          int uart_tx_pin,
+                          int uart_rx_pin,
+                          uint32_t uart_buffer_size,
+                          TaskFunction_t rx_task,
+                          std::string pattern
+                        ) : tag(tag),
+                            uart_num(uart_num),
+                            uart_buffer_size(uart_buffer_size),
+                            uart_config(uart_config),
+                            uart_tx_pin(uart_tx_pin),
+                            uart_rx_pin(uart_rx_pin),
+                            rx_task(rx_task),
+                            pattern(pattern),
+                            rx_task_handle(NULL),
+                            uart_initialized(false),
+                            data(NULL) {
+
+    ESP_LOGI(this->tag.c_str(), "constructor with rx_task and pattern detection");
+    //ESP_LOGI(this->tag.c_str(), "UART_HW_FIFO_LEN(%i): %i", uart_num, UART_HW_FIFO_LEN(uart_num));
+    this->uart_initialized = this->initialize();
+}
+
+bool GenericUart::initialize() {
     esp_err_t ret;
 
     // Install UART driver
@@ -50,7 +96,7 @@ GenericUart::GenericUart( std::string tag,
 
     if (ret != ESP_OK) {
         ESP_LOGE(tag.c_str(), "Failed to install UART driver");
-        return;
+        return false;
     }
 
     // Configure UART parameters
@@ -58,7 +104,7 @@ GenericUart::GenericUart( std::string tag,
     if (ret != ESP_OK) {
         ESP_LOGE(tag.c_str(), "Failed to configure UART parameters");
         uart_driver_delete(this->uart_num);
-        return;
+        return false;
     }
 
     // Set UART pins(TX, RX, RTS, CTS, DTR, DSR)
@@ -70,12 +116,13 @@ GenericUart::GenericUart( std::string tag,
     if (ret != ESP_OK) {
         ESP_LOGE(tag.c_str(), "Failed to set UART pins");
         uart_driver_delete(this->uart_num);
-        return;
+        return false;
     }
 
     // configure rx_timeout, so that UART_DATA event is triggered after every byte stream,
     // even when FIFO buffer is full
-    uart_set_always_rx_timeout(this->uart_num, true);
+    // this feature does not work with pattern detection
+    if(this->pattern.length() == 0) uart_set_always_rx_timeout(this->uart_num, true);
 
     // Create RX task, if function given
     if(rx_task != NULL) {
@@ -83,7 +130,14 @@ GenericUart::GenericUart( std::string tag,
         xTaskCreate(rx_task, "uart_rx_task", 4096, (void *) this, 10, &this->rx_task_handle);
     }
 
-    this->uart_initialized = true;
+    if(this->pattern.length() > 0) {
+        // activate pattern detection for '\n'
+        ESP_ERROR_CHECK(uart_enable_pattern_det_baud_intr(this->uart_num, *pattern.c_str(), pattern.length(), 9, 0, 0));
+        // stores up to 50 found pattern positions in an internal queue
+        ESP_ERROR_CHECK(uart_pattern_queue_reset(this->uart_num, 50));
+    }
+
+    return true;
 }
 
 GenericUart::~GenericUart() {
