@@ -1,5 +1,7 @@
 /*
  * Example program to use a GNSS receiver (LC76G) with elrebo-de/generic_uart
+ * if calls readCb callback function with all data at read timeout
+ * so e.g. after a burst from LC76G GNSS receiver
  */
 
 #include <string>
@@ -18,51 +20,11 @@ void readCb(std::string stringBuffer)
     ESP_LOGI(tag.c_str(), "Buffer(length=%i): \n%s", stringBuffer.length(), stringBuffer.c_str());
 }
 
-extern "C" void rx_task(void *arg)
-{
-    GenericUart* uart = (GenericUart *) arg;
-    uart_event_t event;
-
-    while (1) {
-        // Wait for UART events with timeout to allow task yielding
-        if (xQueueReceive(uart->getUartQueue(), (void *)&event, pdMS_TO_TICKS(100))) {
-            switch (event.type) {
-                case UART_DATA:
-                {
-                    if(event.timeout_flag) {
-                        // call readCb with received data
-                        readCb(uart->readString(100));
-                    }
-                    break;
-                }
-
-                case UART_FIFO_OVF:
-                    ESP_LOGW(uart->getTag().c_str(), "UART FIFO overflow");
-                    uart_flush_input(uart->getUartNum());
-                    xQueueReset(uart->getUartQueue());
-                    break;
-
-                case UART_BUFFER_FULL:
-                    ESP_LOGW(uart->getTag().c_str(), "UART ring buffer full");
-                    uart_flush_input(uart->getUartNum());
-                    xQueueReset(uart->getUartQueue());
-                    break;
-
-                default:
-                    break;
-            }
-        }
-        // Yield to other tasks periodically
-        taskYIELD();
-    }
-    vTaskDelete(NULL);
-}
-
 extern "C" void app_main(void)
 {
     vTaskDelay(500 / portTICK_PERIOD_MS); // delay 0.5 seconds
 
-    ESP_LOGI(tag.c_str(), "Basic LC76G GNSS receiver Example Program using GenericUart with rx_task and event queue");
+    ESP_LOGI(tag.c_str(), "Basic LC76G GNSS receiver Example Program using GenericUart with internal rx_task and event queue");
 
     // set UART configuration
     const uart_port_t uart_num = UART_NUM_2;
@@ -95,6 +57,7 @@ extern "C" void app_main(void)
     {
         ESP_LOGI(tag.c_str(), "GenericUart with rx_task");
         // GenericUart class is allocated on the heap, so that it survives the end of the main task
+        // for each burst of NMEA sentences, callback function readCb() is called (triggered by timeout)
         GenericUart* gnssUart = new GenericUart(
                      "LC76G GNSS UART",
                      uart_num,
@@ -102,20 +65,15 @@ extern "C" void app_main(void)
                      uart_tx_pin,
                      uart_rx_pin,
                      uart_buffer_size,
-                     rx_task);
+                     readCb);
 
         std::string command;
-        esp_err_t ret;
-        // send PAIR command hot start
-        command = "$PAIR004*3E\r\n";
-        ret = gnssUart->writeString(command);
-        ESP_LOGI(tag.c_str(), "Pair-Command: %s ret: %s", command.c_str(), esp_err_to_name(ret));
+        // send PAIR command cold start
+        gnssUart->writeString("$PAIR006*3C\r\n");
         vTaskDelay(500 / portTICK_PERIOD_MS); // delay 500 ms
 
         // send PAIR command to set 1Hz update rate
-        command = "$PAIR050,1000*12\r\n";
-        ret = gnssUart->writeString(command);
-        ESP_LOGI(tag.c_str(), "Pair-Command: %s ret: %s", command.c_str(), esp_err_to_name(ret));
+        gnssUart->writeString("$PAIR050,1000*12\r\n");
         vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
     }
 }

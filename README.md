@@ -13,16 +13,16 @@ In your program you have to set the configuration for the UART and create an ins
 
 This snippet shows how to use the GenericUart class to read the NMEA records from a GNSS positioning system. 
 
-It uses method `writeString()` to set the update rate of the GNSS receiver and method `readString()` to read the NMEA records from the GNSS receiver.
+It uses method `writeString()` to set the configuration of the GNSS receiver and method `readString()` to read the NMEA records from the GNSS receiver.
 
-See example uart_without_event_queue for details.
+See example 02.uart_without_event_queue for details.
 
 ```C++
 extern "C" void app_main(void)
 {
     vTaskDelay(500 / portTICK_PERIOD_MS); // delay 0.5 seconds
 
-    ESP_LOGI(tag.c_str(), "Basic LC76G GNSS receiver Example Program");
+    ESP_LOGI(tag.c_str(), "Basic LC76G GNSS receiver Example Program using GenericUart without rx_task and event queue");
 
     // set UART configuration
     const uart_port_t uart_num = UART_NUM_2;
@@ -35,22 +35,29 @@ extern "C" void app_main(void)
         .stop_bits = UART_STOP_BITS_1,
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .rx_flow_ctrl_thresh = 0,
+#if ESP_IDF_VERSION_MAJOR == 6
+        .rx_glitch_filt_thresh = 0,
+#endif
         .source_clk = UART_SCLK_DEFAULT,
         .flags = {
            .allow_pd = 0,
            .backup_before_sleep = 0,
         },
     };
+
     // M5STACK CORE2 V1.1
     const int uart_tx_pin = 32;
     const int uart_rx_pin = 33;
+
+    bsp_i2c_init();
+    bsp_display_start();
 
     // M5ATOM LITE
     // const int uart_tx_pin = 26;
     // const int uart_rx_pin = 32;
 
     {
-        ESP_LOGI(tag.c_str(), "first test: GenericUart without rx_task");
+        ESP_LOGI(tag.c_str(), "GenericUart without rx_task");
 
         GenericUart gnssUart(
                      "LC76G GNSS UART",
@@ -58,8 +65,7 @@ extern "C" void app_main(void)
                      &uart_config,
                      uart_tx_pin,
                      uart_rx_pin,
-                     uart_buffer_size,
-                     NULL);
+                     uart_buffer_size);
 
         std::string command;
         esp_err_t ret;
@@ -75,110 +81,142 @@ extern "C" void app_main(void)
         ESP_LOGI(tag.c_str(), "Pair-Command: %s ret: %s", command.c_str(), esp_err_to_name(ret));
         vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
 
-        // check for data with a timeout of 10 ms 100 times
-        for(int i =0; i < 100; i++) {
-            std::string data = gnssUart.readString(100); // read received data
+        // check for data with a timeout of 500 ms for 5 minutes
+        for(int i =0; i < 600; i++) {
+            std::string data = gnssUart.readString(500); // read received data
             ESP_LOGI(tag.c_str(), "Received Data (%i): \n%s", i, data.c_str());
         }
     }
+}
 ...
 ```
 
 In the example method `readString` is called repeatedly to read the NMEA data.
-If no data is available after the rx_timeout of 100 ms, the function returns an empty string.
+If no data is available after the rx_timeout of 500 ms, the function returns an empty string.
 
-There is another possibility to use `GenericUart`. You can listen to the UART event queue. This approach is shown in example uart_with_event_queue.
+Example 01.gnss_example uses the same approach, but interprets the $GNGAA $GNRMC and $GNVTG records.
 
-You have to supply a function to be run in a separate task, which listens to the UART event queue and triggers the read operation when the availability of data is announced by an event.
+There is another possibility to use `GenericUart`. You can listen to the UART event queue. This approach is shown in example 03.uart_with_event_queue.
 
-This function is given to class `GenericUart` in the constructor and the task is created inside the constructor.
+The receive task, which listens to the event queue is completely hidden from the user.
 
-In the example uart_with_event_queue the function `rx_task` triggers a `readCb` callback function, when the NMEA data has been received by the `GenericUart` class.
+You have to supply a readCb callback function that will be called whenever a timeout after a receive operation occurs.
 
-Code for `readCb`and `rx_task` functions:
+This callback function is given to class `GenericUart` in the constructor.
+
+Code for `readCb` function:
 
 ```C++
-void readCb(char* buffer, int length)
+void readCb(std::string stringBuffer)
 {
-    buffer[length] = 0x00;
-    ESP_LOGI(tag.c_str(), "Buffer(length=%i): \n%s", length, buffer);
-}
-
-extern "C" void rx_task(void *arg)
-{
-    GenericUart* uart = (GenericUart *) arg;
-    uart_event_t event;
-    uint8_t *buffer = (uint8_t *)malloc(uart->getUartBufferSize());
-    //uint32_t output_buffer_len = 0;
-    //char *output_buffer = (char *) malloc(uart->getUartBufferSize());
-
-    if (!buffer  /*|| !output_buffer*/) {
-        ESP_LOGE(uart->getTag().c_str(), "Failed to allocate RX buffers");
-        if (buffer) free(buffer);
-        //if (output_buffer) free(output_buffer);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    while (1) {
-        // Wait for UART events with timeout to allow task yielding
-        if (xQueueReceive(uart->getUartQueue(), (void *)&event, pdMS_TO_TICKS(100))) {
-            switch (event.type) {
-                case UART_DATA:
-                {
-                    if(event.timeout_flag) {
-                        int len = uart_read_bytes(uart->getUartNum(), buffer, uart->getUartBufferSize() - 1, pdMS_TO_TICKS(100));
-                        readCb((char *)buffer, len);
-                    }
-                    break;
-                }
-
-                case UART_FIFO_OVF:
-                    ESP_LOGW(uart->getTag().c_str(), "UART FIFO overflow");
-                    uart_flush_input(uart->getUartNum());
-                    xQueueReset(uart->getUartQueue());
-                    break;
-
-                case UART_BUFFER_FULL:
-                    ESP_LOGW(uart->getTag().c_str(), "UART ring buffer full");
-                    uart_flush_input(uart->getUartNum());
-                    xQueueReset(uart->getUartQueue());
-                    break;
-
-                default:
-                    break;
-            }
-        }
-
-        // Yield to other tasks periodically
-        taskYIELD();
-    }
-
-    free(buffer);
-    //free(output_buffer);
-    vTaskDelete(NULL);
+    ESP_LOGI(tag.c_str(), "Buffer(length=%i): \n%s", stringBuffer.length(), stringBuffer.c_str());
 }
 ```
 Code snippet from app_main:
 
 ```C++
     {
-        ESP_LOGI(tag.c_str(), "second test: GenericUart with rx_task");
-        GenericUart gnssUart(
+        ESP_LOGI(tag.c_str(), "GenericUart with rx_task");
+        // GenericUart class is allocated on the heap, so that it survives the end of the main task
+        // for each burst of NMEA sentences, callback function readCb() is called (triggered by timeout)
+        GenericUart* gnssUart = new GenericUart(
                      "LC76G GNSS UART",
                      uart_num,
                      &uart_config,
                      uart_tx_pin,
                      uart_rx_pin,
                      uart_buffer_size,
-                     rx_task);
+                     readCb);
 
-        // do nothing
-        while(1) {
-            vTaskDelay(30000 / portTICK_PERIOD_MS); // delay 30 seconds
-        }
+        std::string command;
+        // send PAIR command cold start
+        gnssUart->writeString("$PAIR006*3C\r\n");
+        vTaskDelay(500 / portTICK_PERIOD_MS); // delay 500 ms
+
+        // send PAIR command to set 1Hz update rate
+        gnssUart->writeString("$PAIR050,1000*12\r\n");
+        vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
     }
 ```
+
+There is a third possibility to use `GenericUart`. Here you are using pattern detection to interpret the stream of received data even before a timeout occurs. By looking for '\n' you can separate the records in the data stream. Now your readCb callback function is called for each single record. This approach is shown in example 04.uart_with_event_queue_and_pattern_detection.
+
+Again, the receive task, which listens to the event queue is completely hidden from the user.
+
+You only have to supply a readCb callback function that will be called whenever the pattern is detected during the receive operation.
+
+This callback function is given to class `GenericUart` in the constructor.
+
+Code for `readCb` function is nearly the same as above, but now we can be more specific:
+
+```C++
+void readCb(std::string stringBuffer)
+{
+    // remove line end characters
+    std::string sentence = stringBuffer.substr(0, stringBuffer.find_first_of("\r\n"));
+    //  print NMEA sentences to LOG
+    ESP_LOGI(tag.c_str(), "Buffer(length=%i): %s", stringBuffer.length(), sentence.c_str());
+}
+```
+Code snippet from app_main:
+
+```C++
+    {
+        ESP_LOGI(tag.c_str(), "GenericUart with readCb, internal rx_task_for_pattern_detection and pattern detection");
+        // GenericUart class is allocated on the heap, so that it survives the end of the main task
+        // for each NMEA sentence detected, callback function readCb() is called
+        GenericUart* gnssUart = new GenericUart(
+                     "LC76G GNSS UART",
+                     uart_num,
+                     &uart_config,
+                     uart_tx_pin,
+                     uart_rx_pin,
+                     uart_buffer_size,
+                     readCb,
+                     std::string("\n"));
+
+        // 1. send PAIR command cold start (using all available data)
+        //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR006*3C\r\n"));
+        //vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
+
+        // 1. alternative: send PAIR command hot start (using all available data)
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR004*3E\r\n"));
+        vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
+
+        // 2.a. send PAIR command to enable GAA records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,0,1*3F\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 2.b. send PAIR command to enable RMC records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,4,1*3B\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 2.c. send PAIR command to enable VTG records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,5,1*3A\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 3.a send PAIR command to disable GLL records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,1,0*3F\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 3.b. send PAIR command to disable GSA records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,2,0*3C\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 3.c. send PAIR command to disable GSV records
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,3,0*3D\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 4. send PAIR command to set 5Hz update rate
+        ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,200*21\r\n"));
+        vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+
+        // 4. alternative: send PAIR command to set 1Hz update rate
+        //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,1000*12\r\n"));
+        //vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
+    }
+```
+
 The component is tested on ESP-IDF versions 5.5.5 and 6.1.
 
 # License

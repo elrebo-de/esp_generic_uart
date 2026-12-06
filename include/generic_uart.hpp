@@ -12,6 +12,7 @@
 
 //#include <cstdint>
 #include <string>
+#include <functional>
 
 #include "driver/uart.h"
 #include "soc/clk_tree_defs.h"
@@ -34,7 +35,7 @@ public:
 	    int uart_tx_pin,
 	    int uart_rx_pin,
         uint32_t uart_buffer_size,
-        TaskFunction_t rx_task
+        std::function<void(std::string)> readCb
 	);
 	GenericUart(
 	    std::string tag,
@@ -43,7 +44,7 @@ public:
 	    int uart_tx_pin,
 	    int uart_rx_pin,
         uint32_t uart_buffer_size,
-        TaskFunction_t rx_task,
+        std::function<void(std::string)> readCb,
         std::string pattern
 	);
 	virtual ~GenericUart();
@@ -52,6 +53,8 @@ public:
 	QueueHandle_t getUartQueue();
 	uint32_t getUartBufferSize();
 	std::string getTag();
+	uint8_t* getData();
+	std::function<void(std::string)> getReadCb();
 
 	std::string readString(int timeoutMs);
     esp_err_t writeString(std::string command);
@@ -65,6 +68,7 @@ private:
     int uart_rx_pin;
     TaskFunction_t rx_task;
     std::string pattern;
+    std::function<void(std::string)> readCb;
 
     TaskHandle_t rx_task_handle;
 

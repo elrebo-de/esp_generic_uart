@@ -163,20 +163,15 @@ extern "C" void app_main(void)
     // const int uart_tx_pin = 26;
     // const int uart_rx_pin = 32;
 
-    GenericUart gnssUart(
+    // GenericUart class is allocated on the heap, so that it survives the end of the main task
+    GenericUart* gnssUart = new GenericUart(
                  "LC76G GNSS UART",
                  uart_num,
                  &uart_config,
                  uart_tx_pin,
                  uart_rx_pin,
-                 uart_buffer_size,
-                 NULL);
+                 uart_buffer_size);
 
     ESP_LOGI(tag, "create Task to wait for GNSS messages");
-    xTaskCreate(gnssTask, "gnssTask", 4096, (void *) &gnssUart, 5, NULL);
-
-    // do nothing
-    while(1) {
-        vTaskDelay(30000 / portTICK_PERIOD_MS); // delay 30 seconds
-    }
+    xTaskCreate(gnssTask, "gnssTask", 4096, (void *) gnssUart, 5, NULL);
 }

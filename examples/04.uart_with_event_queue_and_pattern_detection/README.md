@@ -13,8 +13,6 @@ The LC76G GNSS system used is a Waveshare LC76G GNSS Module. I have connected VC
 | TX                | G33 (RX)   |
 | RX                | G32 (TX)   |
 
-In this example, a function is supplied, that listens to the event queue of the UART. This function is run in a separate task.
-Pattern detection is enabled for the data received from the UART. It listens for "\n" characters which terminate the NMEA sentences 
+In this example, a callback function is supplied, that is called whenever a given pattern is detected in the received data.
 
-The task is created inside the constructor of `GenericUart`.
-
+Pattern detection is enabled for the data received from the UART. It listens for "\n" characters which terminate the NMEA sentences .

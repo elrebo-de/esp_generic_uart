@@ -62,8 +62,7 @@ extern "C" void app_main(void)
                      &uart_config,
                      uart_tx_pin,
                      uart_rx_pin,
-                     uart_buffer_size,
-                     NULL);
+                     uart_buffer_size);
 
         std::string command;
         esp_err_t ret;
